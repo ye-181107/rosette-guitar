@@ -88,6 +88,7 @@ function AddTab({ section, has, onSave }: { section: string; has: boolean; onSav
   );
 }
 
+const pageClock = () => performance.now() / 1000;
 interface Event { section: number; chord: number; start: number; beats: number; id: ChordId }
 function Player({ song, onCopy, onEdit, onDelete }: { song: Song; onCopy: () => void; onEdit?: () => void; onDelete?: () => void }) {
   const { mic, note } = useEngine();
@@ -103,6 +104,8 @@ function Player({ song, onCopy, onEdit, onDelete }: { song: Song; onCopy: () => 
   const [running, setRunning] = useState(false);
   const [at, setAt] = useState(0);
   const [now, setNow] = useState<{ step: number; at: number } | null>(null);
+  /** The strum the recording has got to. Its time is counted on the page's own clock. */
+  const [heard, setHeard] = useState<{ step: number; at: number; seconds: number; count: number } | null>(null);
   const [beat, setBeat] = useState(0);
   const [soloAt, setSoloAt] = useState(0);
   const pattern = patternOf(patternId);
@@ -185,6 +188,15 @@ function Player({ song, onCopy, onEdit, onDelete }: { song: Song; onCopy: () => 
     if (soloAt + 1 < solo.length) setSoloAt(soloAt + 1); else { setSoloAt(0); if (!loop) setRunning(false); }
   }, [note?.id, note?.midi]);
 
+  const followBeat = (beat: number | null, rate: number) => {
+    const end = events[events.length - 1], per = pattern.stepsPerBeat;
+    if (beat === null || beat < 0 || beat >= end.start + end.beats) { setHeard(null); return; }
+    let i = 0;
+    while (i + 1 < events.length && events[i + 1].start <= beat + 0.02) i++;
+    // Every section begins with the first strum of the pattern.
+    const seconds = 60 / song.bpm / per / rate, exact = (beat + 0.02 - events[firsts[events[i].section]].start) * per, count = Math.floor(exact), step = count % pattern.steps.length;
+    setHeard((h) => (h && h.count === count && h.step === step && h.seconds === seconds ? h : { step, count, seconds, at: performance.now() / 1000 - (exact - count) * seconds }));
+  };
   const needsMic = (mode === 'wait' || mode === 'solo') && mic !== 'on';
   const countingIn = running && mode === 'play' && beat < 0;
   const soloNote = solo?.[soloAt];
@@ -199,8 +211,13 @@ function Player({ song, onCopy, onEdit, onDelete }: { song: Song; onCopy: () => 
         </div>
       </div>
       <Seg label="How to practise" value={mode} options={[['real', 'Real recording'], ['play', 'Practise with a click'], ['wait', 'Wait for me'], ...(solo ? [['solo', 'Learn the tab'] as const] : [])]} onChange={(m) => { setRunning(false); setMode(m); setSoloAt(0); }} />
-      {mode === 'real' && <Recording ref={recording} songId={song.id} video={song.video} bpm={song.bpm} starts={events.map((e) => e.start)} end={events[events.length - 1].start + events[events.length - 1].beats} section={here.section} loop={loop} onAt={setAt}
-        sections={song.sections.map((s, i) => { const last = events[sectionEnd(i) - 1]; return { name: s.name, start: events[firsts[i]].start, end: last.start + last.beats }; })} />}
+      {mode === 'real' && <Recording ref={recording} songId={song.id} video={song.video} bpm={song.bpm} starts={events.map((e) => e.start)} end={events[events.length - 1].start + events[events.length - 1].beats} section={here.section} loop={loop} onAt={setAt} onBeat={followBeat}
+        sections={song.sections.map((s, i) => { const last = events[sectionEnd(i) - 1]; return { name: s.name, start: events[firsts[i]].start, end: last.start + last.beats }; })}>
+        <div className="follow">
+          <dl><div className="is-now"><dt>Now</dt><dd>{name(here.id)}</dd></div><div><dt>Next</dt><dd>{next ? name(next.id) : 'End'}</dd></div></dl>
+          <StrumStrip pattern={pattern} now={heard} stepSeconds={heard?.seconds ?? 1} clock={pageClock} />
+        </div>
+      </Recording>}
       {mode === 'real' && song.shift !== 0 && <p className="caption">This recording is tuned half a step down. To match it, open the <a href="#/tuner">Tuner</a> and choose Half step down.</p>}
       <div className="sections" role="group" aria-label="Song sections">
         {song.sections.map((s, i) => <button key={i} aria-pressed={i === here.section} onClick={() => jump(i)}>{s.name}</button>)}
@@ -237,12 +254,12 @@ function Player({ song, onCopy, onEdit, onDelete }: { song: Song; onCopy: () => 
             <label className="check-label"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />Repeat this section</label>
             {mode === 'play' && <label className="check-label"><input type="checkbox" checked={strums} onChange={(e) => setStrums(e.target.checked)} />Play the guide guitar</label>}
             {mode !== 'real' && song.shift !== 0 && <label className="check-label"><input type="checkbox" checked={down} onChange={(e) => setDown(e.target.checked)} />My guitar is tuned half a step down</label>}
-            {mode === 'play' && <label className="field">Strumming<select value={patternId} onChange={(e) => { setPatternId(e.target.value); }}>{PATTERNS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+            {(mode === 'play' || mode === 'real') && <label className="field">Strumming<select value={patternId} onChange={(e) => { setPatternId(e.target.value); }}>{PATTERNS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
           </div>
           <AddTab key={section.name} section={section.name} has={!!solo} onSave={keepTab} />
         </div>
       </div>
-      {song.tones && <section className="song-tones"><h3>Get the sound</h3><p>Record yourself playing it and hear your acoustic through an electric tone made for this song.</p><div className="row-btns">{TONES.filter((t) => song.tones!.includes(t.id)).map((t) => <a key={t.id} className="btn" href={`#/tones/${t.id}`}>{t.name}</a>)}</div></section>}
+      {song.tones && <section className="song-tones"><h3>Get the sound</h3><p>Record yourself playing it and hear your guitar with a sound that suits this song.</p><div className="row-btns">{TONES.filter((t) => song.tones!.includes(t.id)).map((t) => <a key={t.id} className="btn" href={`#/tones/${t.id}`}>{t.name}</a>)}</div></section>}
       {song.notes.length > 0 && <section className="song-notes"><h3>Good to know</h3><ul>{song.notes.map((n) => <li key={n}>{n}</li>)}<li>Chord lengths and the song order are simplified. If something does not match the record, make your own version and change it.</li></ul></section>}
     </article>
   );

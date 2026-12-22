@@ -24,5 +24,8 @@ it('tells real chords, tabs and tones from damaged ones', () => {
   for (const c of [{ root: 1.5, quality: 'minor' }, { root: 99, quality: 'major' }, { root: 4, quality: 'x' }, null]) expect(isChord(c as never)).toBe(false);
   expect(isTab([{ string: 1, fret: 3, beats: 1 }])).toBe(true); expect(isTab([])).toBe(false); expect(isTab([{} as never])).toBe(false);
   const mine = TONES.map((t) => ({ ...t, id: 'own-1', group: 'My tones', own: true }));
-  expect(mine.every(isTone)).toBe(true); expect(isTone({ ...mine[0], drive: 'laser' as never })).toBe(false); expect(isTone({ ...mine[0], gain: NaN })).toBe(false);
+  expect(mine.every(isTone)).toBe(true);
+  // Tones people made with effects that are no longer in the list still open.
+  for (const old of [{ mod: 'flanger' }, { mod: 'wah' }, { cab: 'radio' }, { drive: 'fuzz' }]) expect(isTone({ ...mine[0], ...old } as never), JSON.stringify(old)).toBe(true);
+  expect(isTone({ ...mine[0], drive: 'laser' as never })).toBe(false); expect(isTone({ ...mine[0], gain: NaN })).toBe(false);
 });

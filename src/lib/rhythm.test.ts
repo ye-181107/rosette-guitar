@@ -4,6 +4,7 @@ import { midiToFreq } from './notes';
 import { renderStroke } from './pluck';
 import { streak } from './practice';
 import { OnsetDetector, PATTERNS, patternOf, TimingJudge } from './rhythm';
+import { CHANNELS } from './channels';
 import { parseSections, SONGS } from './songs';
 
 const SR = 48000;
@@ -57,6 +58,11 @@ it('songs use known chords and have a recording', () => {
       for (const c of sec.chords) expect(voicings(c.id).length, c.text).toBeGreaterThan(0);
     }
   }
+});
+it('has the right songs, and YouTube channels with proper addresses', () => {
+  expect(SONGS.map((s) => s.title)).toEqual(['Banana Pancakes', 'Nutshell', 'In the Aeroplane Over the Sea', 'A Horse with No Name']);
+  const all = CHANNELS.flatMap((g) => g.list);
+  expect(new Set(all.map((c) => c.at)).size).toBe(all.length); for (const c of all) expect(c.at).toMatch(/^[\w.-]+$/);
 });
 it('explains mistakes in a typed song', () => {
   expect(parseSections('Verse x2: G*2 | Em').sections[0]).toMatchObject({ name: 'Verse', repeat: 2 });

@@ -4,12 +4,13 @@ import type { Drive, Space, Tone } from './tones';
 export function driveCurve(kind: Drive): Float32Array<ArrayBuffer> {
   const n = 4097, c = new Float32Array(n);
   const shape: Record<Drive, (x: number) => number> = {
-    clean: (x) => Math.tanh(1.6 * x) / Math.tanh(1.6),
+    clean: (x) => Math.tanh(1.2 * x) / Math.tanh(1.2),
     // Valves squash one half of the wave more than the other, which adds warm even overtones.
-    tube: (x) => (x >= 0 ? Math.tanh(3 * x) : Math.tanh(2 * x) * 0.88),
-    overdrive: (x) => Math.tanh(4 * x + 0.25 * Math.sin(3 * x)),
-    distortion: (x) => Math.max(-0.96, Math.min(0.96, 5 * x)) * 0.85 + 0.15 * Math.tanh(9 * x),
-    fuzz: (x) => (x > 0 ? Math.min(1, 9 * x) : Math.max(-0.68, 14 * x)),
+    // All of these bend softly. A hard corner in the curve is what makes distortion fizz.
+    tube: (x) => (x >= 0 ? Math.tanh(2.2 * x) : Math.tanh(1.7 * x) * 0.9),
+    overdrive: (x) => (x >= 0 ? Math.tanh(3 * x) : Math.tanh(2.4 * x) * 0.92),
+    distortion: (x) => (x >= 0 ? Math.tanh(4 * x) : Math.tanh(3.4 * x) * 0.95),
+    fuzz: (x) => (x >= 0 ? Math.tanh(6 * x) : Math.tanh(3 * x) * 0.75),
   };
   for (let i = 0; i < n; i++) c[i] = shape[kind]((i / (n - 1)) * 2 - 1);
   return c;
@@ -17,7 +18,7 @@ export function driveCurve(kind: Drive): Float32Array<ArrayBuffer> {
 
 /** A made-up room: noise that fades and gets darker, slightly different in each ear. */
 export function roomSound(space: Space, sampleRate: number, side: 0 | 1): Float32Array<ArrayBuffer> {
-  const { seconds, dark, pre } = { room: { seconds: 0.5, dark: 0.35, pre: 0.004 }, spring: { seconds: 1.5, dark: 0.3, pre: 0.02 }, plate: { seconds: 1.9, dark: 0.55, pre: 0.008 }, hall: { seconds: 3.6, dark: 0.28, pre: 0.03 } }[space];
+  const { seconds, dark, pre } = { room: { seconds: 0.5, dark: 0.35, pre: 0.004 }, spring: { seconds: 1.6, dark: 0.26, pre: 0.018 }, plate: { seconds: 2, dark: 0.36, pre: 0.014 }, hall: { seconds: 3.4, dark: 0.22, pre: 0.03 } }[space];
   const out = new Float32Array(Math.floor(seconds * sampleRate)), start = Math.floor(pre * sampleRate);
   let s = 1234 + side * 999, lp = 0, hp = 0, energy = 0;
   for (let i = start; i < out.length; i++) {
@@ -25,9 +26,7 @@ export function roomSound(space: Space, sampleRate: number, side: 0 | 1): Float3
     const time = (i - start) / sampleRate, fade = 10 ** ((-3 * time) / seconds);
     lp += dark * (1 - 0.6 * (time / seconds)) * ((s / 2147483647) * 2 - 1 - lp);
     hp += 0.02 * (lp - hp);
-    // A spring tank drips: the reflections come back in waves.
-    const drip = space === 'spring' ? 0.45 + 0.55 * Math.abs(Math.sin(Math.PI * time * (21 + side * 2.3))) : 1;
-    out[i] = (lp - hp) * fade * drip * Math.min(1, time / 0.004);
+    out[i] = (lp - hp) * fade * Math.min(1, time / 0.012);
     energy += out[i] ** 2;
   }
   const k = 1 / Math.sqrt(energy);
@@ -53,9 +52,11 @@ function roomBuffer(ctx: BaseAudioContext, space: Space) {
   return b;
 }
 
-const PICKUPS = { single: { peak: 3600, up: 7, top: 6800, boom: -7 }, humbucker: { peak: 2500, up: 5, top: 5000, boom: -6 }, neck: { peak: 1700, up: 3, top: 3900, boom: -5 }, none: { peak: 5000, up: 1, top: 15000, boom: -3 } };
+const PICKUPS = { single: { peak: 2600, up: 3, top: 4800, boom: -7 }, humbucker: { peak: 2200, up: 3, top: 4400, boom: -6 }, neck: { peak: 1300, up: 2, top: 3000, boom: -5 }, none: { peak: 3200, up: -2, top: 9500, boom: -5 } };
 /** Quietest and loudest push into each amp type. */
-const PUSH: Record<Drive, [number, number]> = { clean: [0.4, 1.6], tube: [0.5, 9], overdrive: [0.9, 28], distortion: [2, 60], fuzz: [4, 70] };
+const PUSH: Record<Drive, [number, number]> = { clean: [0.3, 1.1], tube: [0.35, 3.6], overdrive: [0.5, 6], distortion: [0.7, 7], fuzz: [0.8, 9] };
+/** How much untouched sound runs next to the distorted one. It keeps the notes of a chord apart. */
+const BESIDE: Record<Drive, number> = { clean: 0, tube: 0.25, overdrive: 0.4, distortion: 0.4, fuzz: 0.35 };
 
 /** Parts that need rewiring when they change. Everything else can be turned while playing. */
 export const wiring = (t: Tone) => [t.pickup, t.drive, t.cab, t.mod, t.space].join();
@@ -99,19 +100,24 @@ export class Rig {
     chain(comp);
 
     const dirty = tone.drive !== 'clean' && tone.drive !== 'tube';
-    // Removing bass before the amp and leaving it in after keeps distorted chords clear.
-    if (dirty) chain(biquad('highpass', tone.drive === 'fuzz' ? 90 : 170), biquad('peaking', 850, { Q: 0.6, gain: tone.drive === 'overdrive' ? 5 : 2 }));
+    const clean = at;
+    // Bass makes distortion muddy and treble makes it fizz, so both are taken down before the amp.
+    if (dirty) chain(biquad('highpass', 140), biquad('peaking', 750, { Q: 0.6, gain: 3 }), biquad('lowpass', 3300, { Q: -3 }));
     const push = gain(1), [lo, hi] = PUSH[tone.drive];
     param(push.gain, (t) => lo * (hi / lo) ** t.gain);
     chain(push, new WaveShaperNode(ctx, { curve: driveCurve(tone.drive), oversample: '4x' }), biquad('highpass', 45));
-    if (tone.drive === 'distortion') chain(biquad('lowpass', 5200), gain(1.4), new WaveShaperNode(ctx, { curve: driveCurve('overdrive'), oversample: '4x' }), biquad('highpass', 60));
+    // High gain comes from two gentle steps with a filter in between, like in a real amp.
+    if (tone.drive === 'distortion') chain(biquad('lowpass', 3400, { Q: -3 }), gain(0.8), new WaveShaperNode(ctx, { curve: driveCurve('tube'), oversample: '4x' }), biquad('highpass', 60));
+    if (BESIDE[tone.drive]) { const beside = gain(BESIDE[tone.drive]), sum = gain(1); clean.connect(beside).connect(sum); chain(sum); }
 
-    const bass = biquad('lowshelf', 160), mid = biquad('peaking', 700, { Q: 0.7 }), treble = biquad('highshelf', 2400);
+    const bass = biquad('lowshelf', 160), mid = biquad('peaking', 700, { Q: 0.7 }), treble = biquad('highshelf', 2200);
     param(bass.gain, (t) => t.bass); param(mid.gain, (t) => t.mid); param(treble.gain, (t) => t.treble);
     chain(bass, mid, treble);
 
-    if (tone.cab === 'open') chain(biquad('highpass', 80), biquad('peaking', 420, { Q: 0.9, gain: -2.5 }), biquad('peaking', 2700, { Q: 1, gain: 3 }), biquad('lowpass', 5600, { Q: 0.8 }), biquad('lowpass', 7500));
-    if (tone.cab === 'closed') chain(biquad('highpass', 70), biquad('peaking', 115, { Q: 1.2, gain: 3 }), biquad('peaking', 450, { Q: 1, gain: -3 }), biquad('peaking', 2400, { Q: 1.1, gain: 3.5 }), biquad('lowpass', 4600, { Q: 0.8 }), biquad('lowpass', 5600));
+    // A guitar speaker plays almost nothing above 5000 Hz. Three filters together make that steep edge.
+    const edge = (f: number) => [-5.7, -3, 5.7].map((Q) => biquad('lowpass', f, { Q }));
+    if (tone.cab === 'open') chain(biquad('highpass', 80), biquad('peaking', 420, { Q: 0.9, gain: -1.5 }), biquad('peaking', 2300, { Q: 1, gain: 1.5 }), ...edge(5300));
+    if (tone.cab === 'closed') chain(biquad('highpass', 75), biquad('peaking', 120, { Q: 1.2, gain: 2.5 }), biquad('peaking', 450, { Q: 1, gain: -2 }), biquad('peaking', 2500, { Q: 0.9, gain: 4 }), ...edge(4900));
     if (tone.cab === 'radio') chain(biquad('highpass', 480), biquad('highpass', 480), biquad('peaking', 1500, { Q: 1.4, gain: 7 }), biquad('lowpass', 2900), biquad('lowpass', 2900));
 
     chain(this.moving(tone, at, { biquad, gain, param, lfo }));
@@ -180,8 +186,8 @@ export function measure(samples: Float32Array, sampleRate: number) {
   for (let i = 0; i + size <= samples.length; i += size) { let e = 0; for (let k = i; k < i + size; k++) e += samples[k] ** 2; levels.push(Math.sqrt(e / size)); }
   const sorted = [...levels].sort((a, b) => a - b), at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
   const loud = at(0.9), inputGain = loud > 0 ? Math.min(40, 0.12 / loud) : 1;
-  // The quietest moments are the room itself. Open the gate just above them, but never eat real notes.
-  const gate = Math.min(0.02, Math.max(0.003, at(0.05) * inputGain * 3.5));
+  // The quietest moments are the room itself. Open the gate just above them, but never cut off a note that is still fading.
+  const gate = Math.min(0.008, Math.max(0.002, at(0.03) * inputGain * 2.5));
   return { loud, inputGain, gate, levels, size };
 }
 /** Cuts silence from both ends of a recording, leaving a little air. */

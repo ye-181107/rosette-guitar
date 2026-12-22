@@ -25,7 +25,7 @@ const midis = (v: Voicing) => voicingNotes(v).map((n) => n.midi), shape = (c: Ch
 
 it('says correct for every beginner chord, again and again', () => {
   const missed: string[] = [];
-  for (const c of [...OPEN_CHORDS, ...NEXT_CHORDS]) { const j = new StrumJudge(shape(c)); for (const seed of [1, 2, 3, 4]) if (play(j, midis(shape(c)), seed)?.kind !== 'right') missed.push(`${c.root}${c.quality} ${seed}`); }
+  for (const c of [...OPEN_CHORDS, ...NEXT_CHORDS, { root: 2, quality: '69' }]) { const j = new StrumJudge(shape(c)); for (const seed of [1, 2, 3, 4]) if (play(j, midis(shape(c)), seed)?.kind !== 'right') missed.push(`${c.root}${c.quality} ${seed}`); }
   expect(missed.length, missed.join(', ')).toBeLessThanOrEqual(1);
 }, 20000);
 it('answers while you keep strumming without a pause', () => {
@@ -38,6 +38,11 @@ it('says wrong for a different chord', () => {
   for (const a of OPEN_CHORDS) for (const b of OPEN_CHORDS) if (a !== b && play(new StrumJudge(shape(a)), midis(shape(b)), 5)?.kind === 'right') passed.push(`${b.root}${b.quality} as ${a.root}${a.quality}`);
   expect(passed, passed.join(', ')).toEqual([]);
 }, 20000);
+it('hears the change between the two chords of A Horse with No Name', () => {
+  const em = shape({ root: 4, quality: 'minor' }), d = shape({ root: 2, quality: '69' });
+  expect(d.frets).toEqual([2, 0, 0, 2, 0, 0]);
+  for (const seed of [1, 2, 3]) { expect(play(new StrumJudge(d), midis(em), seed)?.kind).toBe('wrong'); expect(play(new StrumJudge(em), midis(d), seed)?.kind).toBe('wrong'); }
+});
 it('explains a string left open and a different chord', () => {
   const c = shape({ root: 0, quality: 'major' }), open = [...midis(c)]; open[3] = 59; // B string of C not pressed
   const r = play(new StrumJudge(c), open, 6);

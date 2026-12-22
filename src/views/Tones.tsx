@@ -2,30 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import { Circle, Download, FolderOpen, Headphones, Play, Repeat, Square, Trash2 } from 'lucide-react';
 import { Seg } from '../components/Seg';
 import { Wave } from '../components/Wave';
-import { voicingNotes, voicings } from '../lib/chords';
+import { parseChord, voicingNotes, voicings } from '../lib/chords';
 import { Deck, TakeRecorder } from '../lib/deck';
 import { engine, useEngine, useFrames } from '../lib/engine';
-import { midiToFreq, STANDARD } from '../lib/notes';
+import { matchLevel } from '../lib/level';
+import { midiToFreq } from '../lib/notes';
 import { renderPluck, renderStrum } from '../lib/pluck';
 import { encodeWav, renderTone, trim, type Take } from '../lib/rig';
 import { load, loadList, save } from '../lib/settings';
-import { SONGS } from '../lib/songs';
 import { clearTake, loadTake, saveTake } from '../lib/takes';
-import { GROUPS, isTone, TONES, type Tone } from '../lib/tones';
+import { AMP, GROUPS, isTone, TONES, type Tone } from '../lib/tones';
 
 const MAX_SECONDS = 300;
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-/** A short computer-made take, to try the tones before recording. */
+/** A short computer-made take, to try the tones before recording: a picked chord, two strums, then single notes. */
 function sample(): Take {
-  const sampleRate = 48000, beat = 60 / 89, song = SONGS.find((s) => s.id === 'scar')!, section = song.sections.find((s) => s.name === 'Solo 1')!;
-  const line = '2:6:2 1:5:2 1:3:3 2:5:1 2:3:1 2:6:1 1:5:2 1:3:1 2:5:1 2:1:2'.split(' ').map((x) => { const [string, fret, beats] = x.split(':').map(Number); return { string, fret, beats }; });
-  const out = new Float32Array(Math.ceil(sampleRate * (beat * 16 + 1.5)));
-  const put = (d: Float32Array, at: number, g: number) => { const o = Math.floor(at * sampleRate); for (let i = 0; i < d.length && o + i < out.length; i++) out[o + i] += d[i] * g; };
-  let at = 0;
-  line.forEach((n, i) => { put(renderPluck(midiToFreq(STANDARD[6 - n.string] + n.fret), sampleRate, n.beats * beat + 0.15, { seed: i + 1 }), at * beat, 0.8); at += n.beats; });
-  section.chords.forEach((c, i) => put(renderStrum(voicingNotes(voicings(c.id)[0]).slice(0, 4).map((n) => midiToFreq(n.midi)), sampleRate, 4 * beat, 0.03, i + 1), i * 4 * beat, 0.3));
-  return { name: 'Sample riff', sampleRate, samples: out };
+  const sampleRate = 48000, beat = 60 / 84, out = new Float32Array(Math.ceil(sampleRate * (beat * 16 + 1)));
+  const put = (d: Float32Array, at: number, g: number) => { const o = Math.floor(at * beat * sampleRate); for (let i = 0; i < d.length && o + i < out.length; i++) out[o + i] += d[i] * g; };
+  const pluck = (midi: number, at: number, beats: number) => put(renderPluck(midiToFreq(midi), sampleRate, beats * beat, { seed: midi, velocity: 0.8 }), at, 0.8);
+  const strum = (chord: string, at: number, beats: number) => put(renderStrum(voicingNotes(voicings(parseChord(chord)!)[0]).map((n) => midiToFreq(n.midi)), sampleRate, beats * beat, 0.022, at), at, 0.45);
+  // Chords and single notes take turns. Played together through a loud amp they would only blur.
+  [40, 47, 52, 55, 59, 55, 52, 47].forEach((m, k) => pluck(m, k * 0.5, 4 - k * 0.5 + 0.2));
+  strum('C', 4, 2); strum('G', 6, 2);
+  [[64, 1], [67, 1], [69, 1.5], [67, 0.5], [64, 1], [62, 1], [59, 2]].reduce((at, [m, beats]) => { pluck(m, at, beats + 0.1); return at + beats; }, 8);
+  return { name: 'Sample', sampleRate, samples: out };
 }
 
 const KNOBS: { key: 'gain' | 'squeeze' | 'bass' | 'mid' | 'treble' | 'depth' | 'echo' | 'reverb'; label: string; min: number; max: number }[] = [
@@ -40,7 +41,7 @@ export function Tones() {
   const { mic } = useEngine();
   const [own, setOwn] = useState<Tone[]>(() => loadList('tones', isTone));
   const all = [...TONES, ...own];
-  const [tone, setTone] = useState<Tone>(() => { const id = location.hash.split('/')[2] || load('tone', 'scar-clean'); return all.find((t) => t.id === id) ?? TONES[0]; });
+  const [tone, setTone] = useState<Tone>(() => { const id = location.hash.split('/')[2] || load('tone', TONES[0].id); return all.find((t) => t.id === id) ?? TONES[0]; });
   const [take, setTake] = useState<Take | null>(null);
   const [status, setStatus] = useState<Status>('idle');
   const [loop, setLoop] = useState(true);
@@ -71,6 +72,17 @@ export function Tones() {
     d.onEnd = () => { rest.current = 0; setStatus('idle'); };
     // Leaving in the middle of a recording keeps what was played so far.
     return () => { here.current = false; d.stop(); void finish(); };
+  }, []);
+  // Tones of your own from before the amp was rebuilt would come out too loud or too quiet.
+  useEffect(() => {
+    if (own.every((t) => t.amp === AMP)) return;
+    let on = true;
+    void Promise.all(own.map(async (t) => (t.amp === AMP ? t : { ...t, level: await matchLevel(t), amp: AMP }))).then((next) => {
+      if (!on) return;
+      setOwn((now) => { const list = now.map((t) => next.find((n) => n.id === t.id) ?? t); save('tones', list); return list; });
+      setTone((now) => { const n = next.find((x) => x.id === now.id); return n ? { ...now, level: n.level, amp: AMP } : now; });
+    }).catch(() => { /* measured again next time */ });
+    return () => { on = false; };
   }, []);
   // A link or the address bar can ask for another tone while this page is open.
   useEffect(() => {
@@ -152,7 +164,7 @@ export function Tones() {
   };
   const keep = () => {
     const label = name.trim() || `${original.name} (mine)`;
-    const t: Tone = { ...tone, id: `own-${Date.now()}`, name: label, group: 'My tones', about: `Based on ${original.name}.`, own: true };
+    const t: Tone = { ...tone, id: `own-${Date.now()}`, name: label, group: 'My tones', about: `Based on ${original.name}.`, own: true, amp: AMP };
     const next = [...own, t]; setOwn(next); save('tones', next); choose(t);
   };
   const drop = () => { if (!confirm(`Delete the tone "${tone.name}"? This cannot be undone.`)) return; const next = own.filter((t) => t.id !== tone.id); setOwn(next); save('tones', next); choose(TONES[0]); };

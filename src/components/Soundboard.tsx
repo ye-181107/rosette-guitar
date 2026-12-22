@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 import { engine, useFrames } from '../lib/engine';
 import { octaveOf, pcName, STANDARD } from '../lib/notes';
 import { useSettings } from '../lib/settings';
@@ -46,10 +46,9 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
 }) {
   const { naming } = useSettings();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const motion = useRef({ amp: 0, active: null as number | null, phase: 0, hover: null as number | null });
+  const motion = useRef({ amp: 0, active: null as number | null, phase: 0 });
   const wires = useRef<Wire[]>(Array.from({ length: 6 }, () => ({ finger: null, held: { x: 0.5, y: 0 }, waves: null, since: 0 })));
   const loop = useRef(0);
-  const [touching, setTouching] = useState(false);
   motion.current.active = activeString;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const swinging = (w: Wire, now: number) => !still && w.waves !== null && now - w.since < SWING * 1000;
@@ -64,7 +63,7 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     g.lineJoin = 'round';
-    const { amp, active, phase, hover } = motion.current;
+    const { amp, active, phase } = motion.current;
     for (let i = 0; i < 6; i++) {
       const y = stringY(i) * h, t = STRING_WIDTH[i], wire = wires.current[i];
       const hand = wire.finger !== null || swinging(wire, now), byMic = !hand && i === active && amp > 0.3;
@@ -83,7 +82,7 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
       g.save(); g.translate(0, 6); path(0); g.restore();
       if (hand && !wire.finger) {
         // A moving string looks blurred, so faint copies trail behind it.
-        for (const [ago, alpha] of [[0.024, 0.12], [0.016, 0.18], [0.008, 0.26]]) { g.strokeStyle = `rgba(255,240,205,${alpha})`; path(0, ago); }
+        for (const [ago, alpha] of [[0.024, 0.1], [0.016, 0.15], [0.008, 0.2]]) { g.strokeStyle = `rgba(150,95,50,${alpha})`; path(0, ago); }
       }
       if (byMic) {
         g.strokeStyle = 'rgba(255,240,205,.2)';
@@ -93,7 +92,9 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
       const metal = g.createLinearGradient(0, y - t, 0, y + t);
       metal.addColorStop(0, wound ? '#ffe2ae' : '#ffffff');
       metal.addColorStop(1, wound ? '#a3622a' : '#b3a798');
-      g.strokeStyle = hand || i === active || i === hover ? '#fff3d2' : metal;
+      // Only a string heard by the mic lights up, never one under the mouse or the pick.
+      // The shine sits at the resting place, so a string that has moved away from it gets its plain colour.
+      g.strokeStyle = hand ? (wound ? '#d3a064' : '#d8cdbf') : i === active ? '#fff3d2' : metal;
       path(byMic ? amp * Math.sin(phase) : 0);
     }
   };
@@ -174,7 +175,6 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
     // A click without a pull still gives the string a small push.
     const y = Math.abs(at.y) < 10 ? (at.y < 0 ? -10 : 10) : at.y;
     wire.finger = null; wire.waves = bend(at.x, y, softness(canvas.current!.clientWidth)); wire.since = performance.now();
-    setTouching(false);
     const midi = tune ? tune() : notes[i];
     // In a tune, the last note stops when the next one starts, or they would blur together.
     if (tune) for (let k = 0; k < 6; k++) engine.damp(k);
@@ -186,7 +186,7 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
   const lit = (c: number) => live && cents !== null && (cents >= 0 ? c > 0 && c <= cents + 1.25 : c < 0 && c >= cents - 1.25);
   const angle = Math.max(-50, Math.min(50, cents ?? 0)) * 2.4;
   return (
-    <section className={`board ${pegs ? 'has-pegs' : ''} ${live ? 'is-live' : ''} ${inTune ? 'in-tune' : ''} ${touching ? 'is-touched' : ''} ${picking ? 'is-pick' : ''}`}
+    <section className={`board ${pegs ? 'has-pegs' : ''} ${live ? 'is-live' : ''} ${inTune ? 'in-tune' : ''} ${picking ? 'is-pick' : ''}`}
       {...(picking ? { onPointerMove: slide, onPointerDown: slide, onPointerLeave: lift, onPointerCancel: lift, onPointerUp: (e: PointerEvent<HTMLElement>) => { if (e.pointerType !== 'mouse') lift(); } } : {})}>
       <div className="hole">
         <svg viewBox="0 0 400 400" aria-hidden>
@@ -204,11 +204,10 @@ export function Soundboard({ cents, live, inTune, activeString, children, pegs, 
       <div className="grabs" role="group" aria-label="Playable strings">
         {notes.map((midi, i) => (
           <button key={i} style={{ top: `${stringY(i) * 100}%` }} aria-label={picking ? `Strum, from string ${6 - i}` : tune ? `String ${6 - i}, plays the next note` : `Play string ${6 - i}, ${pcName(midi, naming)}${octaveOf(midi)}`}
-            onPointerEnter={() => { motion.current.hover = i; draw(); }} onPointerLeave={() => { motion.current.hover = null; draw(); }}
-            onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); engine.damp(i); setTouching(true); pull(i, e); }}
+            onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); engine.damp(i); pull(i, e); }}
             onPointerMove={(e) => { if (wires.current[i].finger) pull(i, e); }}
             onPointerUp={() => { const at = wires.current[i].finger; if (at) release(i, at); }}
-            onPointerCancel={() => { wires.current[i].finger = null; setTouching(false); animate(); }}
+            onPointerCancel={() => { wires.current[i].finger = null; animate(); }}
             // Mouse and touch are handled above. This is the Enter or Space key.
             onClick={(e) => { if (e.detail === 0) { if (picking) strumAll(); else release(i, { x: 0.3, y: 34 }); } }} />
         ))}

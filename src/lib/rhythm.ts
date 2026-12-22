@@ -49,9 +49,9 @@ export class OnsetDetector {
 }
 
 export interface Pattern {
-  id: string; name: string; about: string; stepsPerBeat: 2 | 4; steps: { stroke: Stroke | null; accent: boolean }[]; bpm: number;
+  id: string; name: string; about: string; stepsPerBeat: 2 | 3 | 4; steps: { stroke: Stroke | null; accent: boolean }[]; bpm: number;
 }
-const p = (id: string, name: string, stepsPerBeat: 2 | 4, bpm: number, text: string, about: string): Pattern => ({
+const p = (id: string, name: string, stepsPerBeat: 2 | 3 | 4, bpm: number, text: string, about: string): Pattern => ({
   id, name, stepsPerBeat, bpm, about,
   steps: text.split(' ').map((t) => ({ stroke: t[0] === '.' ? null : (t[0] as Stroke), accent: t.endsWith('!') })),
 });
@@ -65,6 +65,7 @@ export const PATTERNS: Pattern[] = [
   p('palm', 'Palm-muted eighths', 2, 84, 'P P P P P P P P', 'Low and tight. Good for a quiet verse before a loud chorus.'),
   p('sixteenths', 'Sixteenth groove', 4, 66, 'D . D U . U D U D . D U . U D U', 'The campfire shape at double speed. Start slowly.'),
   p('waltz', 'Waltz', 2, 90, 'D! . D U D U', 'Three beats in each bar, with the first one strongest.'),
+  p('sway', 'Swaying six', 3, 62, 'D! D U D! D U', 'Six even counts in each bar, with 1 and 4 hit harder. The sway of In the Aeroplane Over the Sea.'),
   p('picked', 'Picked chord', 2, 65, 'B 3 2 1 2 3 2 3', 'One string at a time, letting every note ring into the next.'),
 ];
 export const patternOf = (id: string) => PATTERNS.find((x) => x.id === id) ?? PATTERNS[0];

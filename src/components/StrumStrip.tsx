@@ -5,11 +5,13 @@ import { BassStroke, DownStroke, MutedStroke, PalmStroke, ShortStroke, UpStroke 
 
 const NAMES: Record<string, string> = { D: 'down', U: 'up', X: 'muted hit', S: 'short strum', P: 'palm-muted down', B: 'bass note' };
 const GLYPH = { D: DownStroke, U: UpStroke, X: MutedStroke, S: ShortStroke, P: PalmStroke, B: BassStroke } as const;
-const count = (i: number, per: number) => (i % per === 0 ? String(i / per + 1) : per === 2 ? '&' : ['', 'e', '&', 'a'][i % 4]);
+const count = (i: number, per: number) => (per === 3 ? String(i + 1) : i % per === 0 ? String(i / per + 1) : per === 2 ? '&' : ['', 'e', '&', 'a'][i % 4]);
 
 /** The pattern, with a pick that swings on every step to show how the arm keeps time. */
-export function StrumStrip({ pattern, now, stepSeconds, offsets }: {
+export function StrumStrip({ pattern, now, stepSeconds, offsets, clock = () => engine.context().currentTime }: {
   pattern: Pattern; now: { step: number; at: number } | null; stepSeconds: number; offsets?: (number | null)[];
+  /** The time `now.at` is counted in, in seconds. */
+  clock?: () => number;
 }) {
   const hand = useRef<HTMLDivElement>(null);
   const latest = useRef(now);
@@ -21,9 +23,10 @@ export function StrumStrip({ pattern, now, stepSeconds, offsets }: {
     const move = () => {
       const n = latest.current;
       if (n && hand.current) {
-        const phase = Math.min(1, Math.max(0, (engine.context().currentTime - n.at) / stepSeconds));
-        // The pick crosses the strings exactly on the step: downwards on even steps, upwards on odd ones.
-        hand.current.style.transform = `translateY(${Math.sin(Math.PI * phase) * (n.step % 2 ? -26 : 26)}px) rotate(${Math.sin(Math.PI * phase) * (n.step % 2 ? -8 : 8)}deg)`;
+        const phase = Math.min(1, Math.max(0, (clock() - n.at) / stepSeconds));
+        // The pick crosses the strings exactly on the step: downwards on even steps, upwards on odd ones. In sixes it follows the strokes.
+        const way = (pattern.stepsPerBeat === 3 ? n.step % 3 === 2 : n.step % 2) ? -1 : 1;
+        hand.current.style.transform = `translateY(${Math.sin(Math.PI * phase) * 26 * way}px) rotate(${Math.sin(Math.PI * phase) * 8 * way}deg)`;
       }
       id = requestAnimationFrame(move);
     };

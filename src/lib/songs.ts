@@ -41,19 +41,7 @@ Verse x4: G7*2 D7*2 Am7*2 C7*2
 Chorus x2: Am7*8 G7*8
 Last chorus x2: Am7*8 G7*8`),
   song({
-    id: 'scar', title: 'Scar Tissue', artist: 'Red Hot Chili Peppers', key: 'F major', bpm: 89, pattern: 'campfire', shift: 0, tones: ['scar-clean', 'scar-slide'], video: 'U7k2qv8KTDI',
-    notes: ['F is the hard one here. Try the small four-string F first if the barre buzzes.', 'The solos are played with a slide. Without one, let each long note ring.'],
-  }, `Intro: F C Dm C F C Dm Dm
-Verse 1 x2: F C Dm C
-Chorus 1 x2: F C Dm C
-Solo 1: F C Dm C
-Verse 2 x2: F C Dm C
-Chorus 2 x2: F C Dm C
-Solo 2: F C Dm C
-Chorus 3 x2: F C Dm C
-Outro solo: F C Dm C`),
-  song({
-    id: 'nutshell', title: 'Nutshell', artist: 'Alice in Chains', key: 'E minor shapes', bpm: 65, pattern: 'picked', shift: -1, tones: ['nutshell-clean', 'nutshell-lead'], video: 'G23iLGhh9lo',
+    id: 'nutshell', title: 'Nutshell', artist: 'Alice in Chains', key: 'E minor shapes', bpm: 65, pattern: 'picked', shift: -1, tones: ['nutshell'], video: 'G23iLGhh9lo',
     notes: ['The recording is tuned half a step down. You can learn it in standard tuning and retune later to play along with the record.', 'Pick the strings one at a time and let them ring.'],
   }, `Intro x2: Em7*2 G*2 D*2 Cadd9*2
 Verse 1 x4: Cadd9*2 Em7*2 G*2 D*2
@@ -61,4 +49,27 @@ Verse 2 x4: Cadd9*2 Em7*2 G*2 D*2
 Solo 1 x2: Cadd9*2 Em7*2 G*2 D*2
 Solo 2 x2: Cadd9*2 Em7*2 G*2 D*2
 Ending: Cadd9*2 Em7*6`),
+  song({
+    id: 'aeroplane', title: 'In the Aeroplane Over the Sea', artist: 'Neutral Milk Hotel', key: 'G major', bpm: 62, pattern: 'sway', shift: 0, tones: ['studio'], video: 'r3DqBk9YNXA',
+    notes: ['Four easy chords, and the same order almost all the way through: G, Em, C, D.', 'The strumming sways in sixes. Count "1 2 3 4 5 6" and hit 1 and 4 harder.', 'In the bridge and the instrumental the order changes to Em, C, G, D.'],
+  }, `Intro x2: G*2 Em*2 C*2 D*2
+Verse 1 x4: G*2 Em*2 C*2 D*2
+Verse 2 x4: G*2 Em*2 C*2 D*2
+Bridge x2: Em*2 C*2 G*2 D*2
+Instrumental x2: Em*2 C*2 G*2 D*2
+Verse 3 x4: G*2 Em*2 C*2 D*2
+Verse 4 x4: G*2 Em*2 C*2 D*2
+Ending: G*4`),
+  song({
+    id: 'horse', title: 'A Horse with No Name', artist: 'America', key: 'E minor', bpm: 123, pattern: 'accents', shift: 0, tones: ['studio'], video: 'na47wMFfQCo',
+    notes: ['Only two chords, one bar each, for the whole song. That makes it a great first song.', 'D6/9 looks scary but takes two fingers: string 6 at fret 2 and string 3 at fret 2. Leave the other strings open.', 'From Em, your two fingers each move over by one string, in opposite directions.'],
+  }, `Intro x4: Em D6/9
+Verse 1 x8: Em D6/9
+Chorus 1 x8: Em D6/9
+Verse 2 x8: Em D6/9
+Chorus 2 x8: Em D6/9
+Solo x4: Em D6/9
+Verse 3 x8: Em D6/9
+Chorus 3 x8: Em D6/9
+Ending x8: Em D6/9`),
 ];

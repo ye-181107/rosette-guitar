@@ -114,7 +114,8 @@ function Notes({ pick }: { pick: React.ReactNode }) {
   return (
     <>
       <h1 className="sr">Listen</h1>
-      <Soundboard cents={on && note ? note.cents : null} live={live} inTune={live && Math.abs(cents) <= 5} activeString={live && spot && !touched ? spot.string : null} onPluck={plucked} {...strings.board}>
+      {/* The gauge and the glow are for the real guitar. Strings played on screen are always in tune. */}
+      <Soundboard cents={on && note && !touched ? note.cents : null} live={live && !touched} inTune={live && !touched && Math.abs(cents) <= 5} activeString={live && spot && !touched ? spot.string : null} onPluck={plucked} {...strings.board}>
         {strings.strumming ? <ChordNow /> : !on ? <MicPrompt what={strings.pick ? 'Slide across the strings to strum.' : strings.musical ? 'Pull any string, again and again, to play the tune.' : 'Pull a string and let go, or play your own guitar.'} /> : !note ? <p className="hint">Listening. Play a note.</p> : (
           <div className={live ? '' : 'faded'}>
             <p className="big"><NoteName pc={note.midi} naming={naming} /></p>

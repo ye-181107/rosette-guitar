@@ -88,8 +88,29 @@ const tests = {
     await p.goto(`${url}/#/songs`); await p.getByText('Nutshell').click(); await p.getByRole('radio', { name: 'Wait for me' }).check(); await mic(p); await p.locator('.transport .btn.primary').click();
     await p.waitForTimeout(12600); const i = await p.evaluate(() => [...document.querySelectorAll('.grid li')].findIndex((x) => x.classList.contains('now'))); await shot(p, 'song-wait'); return `reached chord ${i + 1} (want 8)`;
   }),
+  'songs: Horse waits for each chord': () => browser(wav('horse', 14, ['Em', 'D6/9', 'Em', 'D6/9', 'Em', 'D6/9', 'Em'].map((c, i) => [1.5 + i * 1.7, strum(c, 1.7), 1])), async (p) => {
+    await p.goto(`${url}/#/songs`); await p.getByText('A Horse with No Name').click(); await p.getByRole('radio', { name: 'Wait for me' }).check(); await mic(p); await p.locator('.transport .btn.primary').click();
+    await p.waitForTimeout(12600); return `reached chord ${(await p.evaluate(() => [...document.querySelectorAll('.grid li')].findIndex((x) => x.classList.contains('now')))) + 1} (want 8)`;
+  }),
+  'strings: nothing lights up under the hand': () => browser(null, async (p) => {
+    const bad = [];
+    for (const page of ['listen', 'tuner']) { await p.goto(`${url}/#/${page}`); await p.waitForTimeout(400);
+      const box = await p.locator('.board canvas').boundingBox(), clip = { x: 20, y: box.y, width: 200, height: box.height };
+      const glow = () => p.evaluate(() => { const c = document.querySelector('.board canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 250 && Math.abs(d[i + 1] - 243) < 5 && Math.abs(d[i + 2] - 210) < 8 && d[i + 3] > 200) n++; return n; });
+      const still = await p.screenshot({ clip }), before = await glow();
+      await p.mouse.move(600, box.y + box.height * 0.6); await p.waitForTimeout(80); if (!still.equals(await p.screenshot({ clip }))) bad.push(`${page}: hovering changes the strings`);
+      const pick = p.getByRole('button', { name: 'Pick', exact: true }); if (await pick.count()) await pick.click();
+      await p.mouse.move(500, box.y + 4); await p.mouse.move(520, box.y + box.height - 4, { steps: 10 }); await p.waitForTimeout(40); await shot(p, `no-glow-${page}`);
+      if ((await p.locator('.board').getAttribute('class')).match(/is-live|in-tune/)) bad.push(`${page}: the ring lights up`); if ((await glow()) > before + 20) bad.push(`${page}: strings light up`); if (await pick.count()) await pick.click(); }
+    return bad.join('; ') || 'nothing lights up';
+  }),
+  'tones: an old saved tone gets its volume matched': () => browser(null, async (p) => {
+    const old = { id: 'own-1', name: 'My old one', group: 'My tones', about: 'x', pickup: 'single', squeeze: 0.6, drive: 'overdrive', gain: 0.6, bass: 0, mid: 2, treble: 3, cab: 'open', mod: 'wah', rate: 0.9, depth: 0.8, echo: 0.12, echoTime: 0.36, repeats: 0.3, space: 'spring', reverb: 0.14, level: 0.038, own: true };
+    await p.addInitScript((t) => { localStorage['rosette.tones'] ??= JSON.stringify([t]); }, old); await p.goto(`${url}/#/tones/own-1`); await p.waitForFunction(() => JSON.parse(localStorage['rosette.tones'])[0].amp === 2);
+    return `${await p.locator('.amp h2').innerText()}: level 0.038 is now ${(await p.evaluate(() => JSON.parse(localStorage['rosette.tones'])[0].level)).toFixed(3)}`;
+  }),
   'songs: pasted tab, stepped through by playing': () => browser(wav('solo', 14, [64, 67, 69, 67, 64, 62, 59, 57].map((m, i) => [2.6 + i * 1.1, note(m, 1.4), 1])), async (p) => {
-    await p.goto(`${url}/#/songs`); await p.getByText('Scar Tissue').first().click(); await p.getByRole('button', { name: 'Solo 1' }).click(); await p.getByText('Add the tab for Solo 1').click();
+    await p.goto(`${url}/#/songs`); await p.getByText('Nutshell').first().click(); await p.getByRole('button', { name: 'Solo 1' }).click(); await p.getByText('Add the tab for Solo 1').click();
     await p.locator('#tab-text').fill('e|--3--|'); await p.getByText('Save the tab').click(); const bad = await p.locator('.add-riff .bad').innerText();
     await p.locator('#tab-text').fill('e|--0-3h5-3-0--------|\nB|------------3-0----|\nG|----------------2--|\nD|-------------------|\nA|-------------------|\nE|-------------------|'); await p.getByText('Save the tab').click();
     const notes = await p.locator('.tab rect').count(); await mic(p); await p.locator('.transport .btn.primary').click();
@@ -114,11 +135,28 @@ const tests = {
     await p.goto(`${url}/#/songs`); await p.getByText('Nutshell').first().click(); await shot(p, 'song-real-off'); await p.getByText('Play the real recording').click();
     await p.locator('.tap').waitFor(); await p.waitForFunction(() => document.querySelector('.video-box iframe')); await p.waitForTimeout(2500); const before = await now();
     await p.locator('.tap').click(); const path1 = []; for (let i = 0; i < 4; i++) { await p.waitForTimeout(1950); path1.push(await now()); } await shot(p, 'song-real');
+    // The strumming must land on the first step of the pattern exactly when a chord changes, and move at the speed of the song.
+    const beat = await p.evaluate(() => new Promise((ok) => { const log = [], steps = () => [...document.querySelectorAll('.follow .steps li')].findIndex((x) => x.classList.contains('now')), chord = () => [...document.querySelectorAll('.grid li')].findIndex((x) => x.classList.contains('now')); let s = steps(), c = chord(); const t0 = performance.now(); const go = () => { const a = steps(), b = chord(), t = performance.now() - t0; if (a !== s) log.push([t, s, a]); if (b !== c) log.push([t, 'chord', a]); s = a; c = b; if (t < 7500) requestAnimationFrame(go); else ok(log); }; go(); }));
+    const moves = beat.filter((x) => x[1] !== 'chord'), gaps = moves.slice(1).map((x, i) => x[0] - moves[i][0]), skipped = moves.filter((x) => x[2] !== (x[1] + 1) % 8).length, strums = `${moves.length} strums, ${Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length)} ms apart (want 462), out of order ${skipped}, chords change on step ${beat.filter((x) => x[1] === 'chord').map((x) => x[2] + 1).join(' ')} (want 1 or 5)`;
     await p.keyboard.press('t'); const saved = await p.evaluate(() => JSON.parse(localStorage['rosette.sync']).nutshell.anchors.length);
     await p.getByRole('button', { name: 'Verse 1' }).first().click(); await p.waitForTimeout(2500); const verse = await part();
     await p.setViewportSize({ width: 375, height: 780 }); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, 'song-real-phone.png'), fullPage: true });
     await p.getByText('Use another video').click(); await p.getByLabel('YouTube link').fill('hello'); await p.getByText('Use it').click(); const bad = await p.locator('.recording .bad').innerText();
-    return `before tap chord ${before}, then ${path1.join(' ')} (a chord lasts 1.85 s) | ${saved} taps saved | jumped to ${verse} | "${bad}"`;
+    return `before tap chord ${before}, then ${path1.join(' ')} (a chord lasts 1.85 s) | ${strums} | ${saved} taps saved | jumped to ${verse} | "${bad}"`;
+  }),
+  'songs: strumming follows every recording, slower, paused and restarted': () => browser(null, async (p) => {
+    const said = [], step = () => p.evaluate(() => [...document.querySelectorAll('.follow .steps li')].findIndex((x) => x.classList.contains('now')));
+    const pace = (ms) => p.evaluate((ms) => new Promise((ok) => { const at = []; let s = -2; const t0 = performance.now(), go = () => { const n = [...document.querySelectorAll('.follow .steps li')].findIndex((x) => x.classList.contains('now')); if (n !== s) at.push(performance.now()); s = n; if (performance.now() - t0 < ms) requestAnimationFrame(go); else ok(Math.round((at.at(-1) - at[1]) / (at.length - 2))); }; go(); }), ms);
+    await p.goto(`${url}/#/songs`);
+    for (const s of SONGS) {
+      await p.locator('.song-list button', { hasText: s.title }).click(); await p.getByText('Play the real recording').click(); await p.locator('.tap').waitFor(); await p.waitForTimeout(2500);
+      const before = await step(); await p.keyboard.press('t'); await p.waitForTimeout(300); const got = await pace(4000);
+      await p.getByRole('radio', { name: '50%' }).check(); await p.waitForTimeout(1500); const slow = await pace(4000);
+      const video = p.frames().find((f) => f.url().includes('youtube')); await video.evaluate(() => document.querySelector('video').pause()); await p.waitForTimeout(500); const held = await step(); await p.waitForTimeout(1500); const paused = await step() === held && held >= 0; await video.evaluate(() => document.querySelector('video').play()); await p.waitForTimeout(900);
+      await shot(p, `follow-${s.id}`); await p.getByText('Start the timing over').click(); await p.waitForTimeout(200); const per = { chuck: 2, picked: 2, accents: 2, sway: 3 }[s.pattern], want = 60000 / s.bpm / per;
+      said.push(`${s.title}: ${before === -1 ? 'still before T' : 'MOVED BEFORE T'}, ${got} ms (want ${Math.round(want)}), half speed ${slow} ms (want ${Math.round(want * 2)}), ${paused ? 'waits when paused' : 'MOVES WHILE PAUSED'}, ${await step() === -1 ? 'stops when restarted' : 'STILL MOVING'}`);
+    }
+    return said.join(' | ');
   }),
   'songs: no internet': () => browser(null, async (p) => {
     await p.route('**/*youtube*/**', (r) => r.abort()); await p.goto(`${url}/#/songs`); await p.getByText('Play the real recording').click(); return p.locator('.recording .bad').innerText();
@@ -133,8 +171,8 @@ const tests = {
     const title = await p.locator('.song-head h2').innerText(); await p.getByRole('radio', { name: 'Practise with a click' }).check(); await p.locator('.transport .btn.primary').click(); await p.waitForTimeout(5500); return `"${err}" then ${title}, chords ${await p.locator('.grid li').count()}, moved to ${await p.evaluate(() => [...document.querySelectorAll('.grid li')].findIndex((x) => x.classList.contains('now')) + 1)}`;
   }),
   'tones: record, swap tones, reload, download': () => browser(wav('tone-rec', 8, [45, 48, 52, 57, 60, 64].map((m, i) => [0.3 + i * 1.2, note(m, 1.3), 1])), async (p) => {
-    await p.goto(`${url}/#/tones/scar-clean`); await p.getByRole('button', { name: 'Record', exact: true }).click(); await p.getByText('Stop recording').waitFor(); await p.waitForTimeout(4000); await shot(p, 'tones-rec'); await p.getByText('Stop recording').click();
-    await p.getByRole('button', { name: 'Stop', exact: true }).waitFor(); for (const t of ['Metal', 'Wah lead', 'Ambient wash', 'Scar Tissue slide solo']) { await p.getByRole('button', { name: t, exact: true }).click(); await p.waitForTimeout(350); }
+    await p.goto(`${url}/#/tones/scar`); await p.getByRole('button', { name: 'Record', exact: true }).click(); await p.getByText('Stop recording').waitFor(); await p.waitForTimeout(4000); await shot(p, 'tones-rec'); await p.getByText('Stop recording').click();
+    await p.getByRole('button', { name: 'Stop', exact: true }).waitFor(); for (const t of ['Heavy', 'Eighties chorus', 'Dreamy', 'Scar Tissue']) { await p.getByRole('button', { name: t, exact: true }).click(); await p.waitForTimeout(350); }
     await p.locator('.amp input[type=range]').first().fill('0.9'); await p.getByRole('radio', { name: 'Original' }).check(); await p.getByRole('radio', { name: 'With tone' }).check(); await shot(p, 'tones-play');
     const a = +(await p.locator('.wave').getAttribute('aria-valuenow')); await p.waitForTimeout(700); const moved = +(await p.locator('.wave').getAttribute('aria-valuenow')) !== a;
     await p.getByText('Save as my tone').click(); await p.reload(); const kept = await p.locator('.deck-name').innerText(), mine = await p.locator('.tone-list button').first().innerText();
@@ -196,10 +234,10 @@ const tests = {
     return `pick off ${off} sounds, one slide ${open}, one jump ${jump - open} | open ${openPitch} | Zombie chords ${chords.join(' ')} | strums ${strums.join(' / ')} | one strum takes ${cost} | "${bad}" | own riff ${mine} (want 40 43 45)`;
   }),
   'extras: chord finder and quiz': () => browser(null, async (p) => {
-    await p.goto(`${url}/#/extras`); const said = async () => (await p.locator('.chord-finder > p strong').first().innerText());
+    await p.goto(`${url}/#/extras`); const said = async () => (await p.locator('.chord-finder h3').first().innerText());
     const g = await said(); await p.getByRole('button', { name: 'E, Mi' }).click(); const e = await said(); await p.getByRole('radio', { name: 'Minor' }).check(); const em = await said(); await p.getByRole('button', { name: 'G sharp' }).click(); const gs = await said();
-    await p.getByRole('button', { name: 'A, La' }).click(); await p.getByText('Give me a chord').click();
-    const res = []; for (const good of [true, false]) { const [n, k] = (await p.locator('.quiz').getAttribute('aria-label')).replace('Notes of ', '').split(' '); const r = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[n]; for (const up of [0, k === 'major' ? 4 : 3, good ? 7 : 8]) await p.locator('.quiz button').nth((r + up) % 12).click(); res.push(await p.locator('.chord-finder [role=status] p').innerText()); if (good) { await p.locator('.chord-finder').screenshot({ path: path.join(out, 'chord-finder.png') }); await p.getByText('Next chord').click(); } }
+    await p.getByRole('button', { name: 'A, La' }).click(); await p.locator('.test', { hasText: 'Notes in a chord' }).getByText('Start').click();
+    const res = []; for (const good of [true, false]) { const [n, k] = (await p.locator('.quiz').getAttribute('aria-label')).replace('Notes of ', '').split(' '); const r = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[n]; for (const up of [0, k === 'major' ? 4 : 3, good ? 7 : 8]) await p.locator('.quiz button').nth((r + up) % 12).click(); res.push(await p.locator('.test [role=status] p').innerText()); if (good) { await p.locator('.tests').screenshot({ path: path.join(out, 'quiz.png') }); await p.getByText('Next chord').click(); } }
     await p.setViewportSize({ width: 375, height: 780 }); await p.locator('.chord-finder').screenshot({ path: path.join(out, 'chord-finder-phone.png') });
     return `${g} ${e} ${em} ${gs} | ${res.join(' | ')}`;
   }),

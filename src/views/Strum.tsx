@@ -90,7 +90,7 @@ export function Strum() {
       <h1 className="sr">Strumming</h1>
       <div className="strum-top">
         <div className="pattern-list" role="group" aria-label="Patterns">
-          {PATTERNS.map((p) => <button key={p.id} aria-pressed={p.id === id} onClick={() => choose(p.id)}><strong>{p.name}</strong><span>{beatsIn(p) === 3 ? '3 beats' : p.stepsPerBeat === 4 ? 'Sixteenths' : 'Eighths'}, {p.bpm} bpm</span></button>)}
+          {PATTERNS.map((p) => <button key={p.id} aria-pressed={p.id === id} onClick={() => choose(p.id)}><strong>{p.name}</strong><span>{beatsIn(p) === 3 ? '3 beats' : p.stepsPerBeat === 3 ? 'Sixes' : p.stepsPerBeat === 4 ? 'Sixteenths' : 'Eighths'}, {p.bpm} bpm</span></button>)}
         </div>
         <section className="trainer" ref={top}>
           <h2>{pattern.name}</h2>

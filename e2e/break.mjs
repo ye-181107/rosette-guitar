@@ -99,7 +99,7 @@ async function monkey(routes, seed, ms) {
         if (p.errors.length || !(await p.evaluate(() => !!document.querySelector('main')?.innerText))) { bad.push(`${r}: ${p.errors[0]?.slice(0, 120) ?? 'blank'} after ${trail.slice(-3).join(' > ')}`); p.errors.length = 0; await p.reload(); break; }
       }
     }
-    await go(p, 'extras'); await quietAfter(p, 'after random clicks', bad, 2500);
+    await go(p, routes.at(-1) === 'extras' ? 'strum' : 'extras'); await quietAfter(p, 'after random clicks', bad, 2500);
   });
   return report(bad, `${clicks} random actions, no errors`);
 }
@@ -129,8 +129,8 @@ const tests = {
   }),
   'address changes the tone while on Tones': () => site(async (p) => {
     await p.goto(`${url}/#/tones/metal`); const a = await p.locator('#amp-name').innerText(); await go(p, 'tones/jazz'); await wait(p, 200); const b = await p.locator('#amp-name').innerText();
-    await button(p, 'Punk').click(); await go(p, 'tones/nope'); await wait(p, 200); const c = await p.locator('#amp-name').innerText();
-    return report([a !== 'Metal' && a, b !== 'Jazz box' && `asked for jazz, shows ${b}`, c !== 'Punk' && `unknown tone moved to ${c}`].filter(Boolean), 'follows the address');
+    await button(p, 'Grunge').click(); await go(p, 'tones/nope'); await wait(p, 200); const c = await p.locator('#amp-name').innerText();
+    return report([a !== 'Heavy' && a, b !== 'Warm jazz' && `asked for jazz, shows ${b}`, c !== 'Grunge' && `unknown tone moved to ${c}`].filter(Boolean), 'follows the address');
   }),
   'mic refused or missing: every page says so': () => site(async (p) => {
     const bad = []; await p.goto(url);

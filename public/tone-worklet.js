@@ -5,11 +5,11 @@ class Gate extends AudioWorkletProcessor {
   process([input], [output], { threshold }) {
     const x = input[0], y = output[0];
     if (!x) return true;
-    const t = threshold[0], fall = Math.exp(-1 / (sampleRate * 0.06)), up = 1 - Math.exp(-1 / (sampleRate * 0.002)), down = 1 - Math.exp(-1 / (sampleRate * 0.09));
+    const t = threshold[0], fall = Math.exp(-1 / (sampleRate * 0.06)), up = 1 - Math.exp(-1 / (sampleRate * 0.002)), down = 1 - Math.exp(-1 / (sampleRate * 0.25));
     for (let i = 0; i < x.length; i++) {
       this.env = Math.max(Math.abs(x[i]), this.env * fall);
-      // Opens at the threshold and closes at half of it, so a fading note does not flutter.
-      if (this.env > t) this.open = true; else if (this.env < t * 0.5) this.open = false;
+      // Opens at the threshold and closes well below it, so a fading note does not flutter.
+      if (this.env > t) this.open = true; else if (this.env < t * 0.4) this.open = false;
       const goal = this.open ? 1 : 0;
       this.gain += (goal - this.gain) * (goal ? up : down);
       y[i] = x[i] * this.gain;

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { ChordFinder } from '../components/ChordFinder';
+import { ChordQuiz } from '../components/ChordQuiz';
 import { Fretboard } from '../components/Fretboard';
 import { NoteName } from '../components/NoteName';
 import { Seg } from '../components/Seg';
+import { CHANNELS } from '../lib/channels';
 import { engine, useEngine, useFrames } from '../lib/engine';
 import { pcName, STANDARD } from '../lib/notes';
 import { lastDays, streak } from '../lib/practice';
@@ -20,7 +23,35 @@ function newTarget(level: Level, not?: number) {
 }
 
 export function Extras() {
-  return <div className="page extras"><h1 className="sr">Extras</h1><ChordFinder /><NoteFinder /><Log /></div>;
+  return (
+    <div className="page extras">
+      <h1 className="sr">Extras</h1>
+      <section aria-labelledby="tests">
+        <h2 id="tests">Test yourself</h2>
+        <div className="tests"><NoteFinder /><ChordQuiz /></div>
+      </section>
+      <Channels />
+      <Log />
+      <ChordFinder />
+    </div>
+  );
+}
+
+function Channels() {
+  return (
+    <section className="channels" aria-labelledby="channels">
+      <h2 id="channels">Learn on YouTube</h2>
+      <p>Good teachers with free lessons. Pick one and stay with it for a while.</p>
+      <div>
+        {CHANNELS.map((g) => (
+          <div key={g.title}>
+            <h3>{g.title}</h3>
+            <ul>{g.list.map((c) => <li key={c.at}><a href={`https://www.youtube.com/@${c.at}`} target="_blank" rel="noreferrer"><strong>{c.name}<ExternalLink size={16} aria-label="opens YouTube" /></strong><span lang={c.lang} dir={c.lang === 'ar' ? 'rtl' : undefined}>{c.about}</span></a></li>)}</ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function NoteFinder() {
@@ -44,9 +75,9 @@ function NoteFinder() {
     setResult({ seconds, helped, best: isBest }); setTarget(null);
   }, [note?.id, note?.midi]);
   return (
-    <section className="finder">
-      <h2>Find the note</h2>
-      <p>The site names a note and a string. Find it on the neck and play it. This teaches you where the notes live, which makes solos and barre chords much easier.</p>
+    <section className={`test finder ${mic === 'on' && target ? 'is-open' : ''}`}>
+      <h3>Notes on the neck</h3>
+      {!(mic === 'on' && target) && <p>You see a note and a string. Find it on your guitar and play it. The mic checks you.</p>}
       {mic !== 'on' ? <button className="btn primary" onClick={() => engine.start()}>Turn on the mic</button> : target ? (
         <div className="finder-now">
           <p className="finder-note"><NoteName pc={target.midi} naming={naming} /></p>
@@ -59,7 +90,8 @@ function NoteFinder() {
       ) : (
         <div className="finder-start">
           {result && <p role="status"><strong>{result.seconds} seconds for {ROUND} notes.</strong> {result.best ? 'That is your best round.' : result.helped ? `You asked for help ${result.helped} ${result.helped === 1 ? 'time' : 'times'}, so it does not count as a best.` : ''}</p>}
-          <Seg label="Level" value={level} options={[['easy', 'Natural notes, frets 0 to 5'], ['all', 'All notes, frets 0 to 12']]} onChange={setLevel} />
+          <Seg label="Level" value={level} options={[['easy', 'Easy'], ['all', 'Hard']]} onChange={setLevel} />
+          <p className="caption">{level === 'easy' ? 'No sharps, frets 0 to 5.' : 'All notes, frets 0 to 12.'}</p>
           <div className="row-btns"><button className="btn primary" onClick={start}>{result ? 'Go again' : 'Start 10 notes'}</button>{best[level] && <span className="caption">Best: {best[level]} seconds</span>}</div>
         </div>
       )}

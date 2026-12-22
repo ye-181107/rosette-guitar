@@ -30,6 +30,9 @@ it('writes a valid WAV', async () => {
   expect([v.byteLength, v.getUint16(22, true), v.getUint32(24, true), v.getUint32(40, true)]).toEqual([56, 2, SR, 12]);
   expect(v.getInt16(48, true)).toBeGreaterThan(31000);
 });
+it('has exactly one tone for each song that has its own', () => {
+  for (const name of ['Scar Tissue', 'Nutshell', 'Banana Pancakes']) expect(TONES.filter((t) => t.name.includes(name)).length, name).toBe(1);
+});
 it('tones have unique ids, a group and a matched level, and songs point at real ones', () => {
   expect(new Set(TONES.map((t) => t.id)).size).toBe(TONES.length);
   for (const t of TONES) { expect(GROUPS).toContain(t.group); expect(t.level).not.toBe(1); }
