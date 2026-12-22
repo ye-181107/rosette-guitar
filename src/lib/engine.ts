@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { chroma, CHROMA_WINDOW } from './chroma';
 import { midiToFreq } from './notes';
-import { createPitchFinder, NoteTracker, PITCH_WINDOW, rms, type HeardNote } from './pitch';
+import { createPitchFinder, NoiseGate, NoteTracker, PITCH_WINDOW, rms, type HeardNote } from './pitch';
 import { renderPluck, renderStroke, renderStrum, type Stroke } from './pluck';
 import { voicingNotes, type Voicing } from './chords';
 import { getSettings, setSettings } from './settings';
@@ -33,6 +33,7 @@ class Engine {
   private samples = new Float32Array(CHROMA_WINDOW);
   private findPitch = createPitchFinder();
   private tracker = new NoteTracker();
+  private noise = new NoiseGate();
   private frames = new Set<(f: Frame) => void>();
   private listeners = new Set<() => void>();
   private playing: AudioBufferSourceNode[] = [];
@@ -54,7 +55,8 @@ class Engine {
 
   context() {
     this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    // Phones also stop it for a call or the lock screen, which iPhones call "interrupted".
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
@@ -73,6 +75,8 @@ class Engine {
       return;
     }
     try {
+      // Phones only let sound start during the tap itself, not after the question about the mic.
+      this.context();
       const { micId } = getSettings();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -94,7 +98,7 @@ class Engine {
         this.release();
         this.set({ mic: 'error', error: 'The microphone was disconnected. Plug it back in, then try again.', note: null });
       });
-      this.tracker.reset();
+      this.tracker.reset(); this.noise = new NoiseGate();
       this.onsets = new OnsetDetector(ctx.sampleRate);
       this.heardUntil = ctx.currentTime;
       this.lastTime = performance.now();
@@ -128,12 +132,12 @@ class Engine {
     this.lastTime = now;
     this.analyser.getFloatTimeDomainData(this.samples);
     const { a4, sensitivity } = getSettings();
-    const gate = 0.02 * 10 ** (-(sensitivity - 1) / 5);
     const recent = this.samples.subarray(CHROMA_WINDOW - PITCH_WINDOW);
     const level = rms(recent);
+    const { sound: gate, pitch } = this.noise.push(level, dtMs, 0.02 * 10 ** (-(sensitivity - 1) / 5));
     // While the site itself plays a sound, do not listen to it.
     const muted = now < this.mutedUntil;
-    const freq = muted ? null : this.findPitch(recent, this.ctx.sampleRate, gate);
+    const freq = muted ? null : this.findPitch(recent, this.ctx.sampleRate, pitch);
     const note = this.tracker.push(freq, muted ? 0 : level, dtMs, a4);
     const t = this.ctx.currentTime;
     const fresh = Math.min(CHROMA_WINDOW, Math.round((t - this.heardUntil) * this.ctx.sampleRate));
@@ -216,6 +220,8 @@ class Engine {
 }
 
 export const engine = new Engine();
+// Back from the lock screen, a call or another app: carry on listening.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && engine.getState().mic === 'on') engine.context(); });
 // A mic was plugged in or taken out.
 if (typeof navigator !== 'undefined') navigator.mediaDevices?.addEventListener('devicechange', () => { if (engine.getState().devices.length) void engine.listDevices(); });
 export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.getState);

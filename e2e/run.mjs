@@ -13,13 +13,15 @@ const { parseChord, voicings, voicingNotes } = await vite.ssrLoadModule('/src/li
 const { SONGS } = await vite.ssrLoadModule('/src/lib/songs.ts');
 const SR = 48000;
 const midis = (name, i = 0) => voicingNotes(voicings(parseChord(name))[i]).map((n) => n.midi);
-function wav(name, seconds, parts) {
+/** What a phone hears: hardly any bass, and very quiet. */
+const phone = (s) => { let out = s; for (let n = 0; n < 2; n++) { const w = (2 * Math.PI * 250) / SR, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al; let x1 = 0, x2 = 0, y1 = 0, y2 = 0; out = out.map((x) => { const y = (((1 + c) / 2) * (x - 2 * x1 + x2) + 2 * c * y1 - (1 - al) * y2) / a0; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; }); } return out.map((v) => v * 0.045); };
+function wav(name, seconds, parts, { mic = (s) => s, noise = 0.002 } = {}) {
   const s = new Float32Array(SR * seconds);
   for (const [at, data, cut] of parts) { const o = Math.floor(at * SR); if (cut) for (let i = o; i < s.length; i++) s[i] *= Math.exp(-(i - o) / 900); for (let i = 0; i < data.length && o + i < s.length; i++) s[o + i] += data[i] * 0.6; }
-  const b = Buffer.alloc(44 + s.length * 2);
+  const heard = mic(s), b = Buffer.alloc(44 + s.length * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + s.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(s.length * 2, 40);
-  s.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v + (Math.random() - 0.5) * 0.002)) * 32767), 44 + i * 2));
+  heard.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v + (Math.random() - 0.5) * noise)) * 32767), 44 + i * 2));
   const f = path.join(out, `${name}.wav`); fs.writeFileSync(f, b); return f;
 }
 const note = (m, sec = 3) => renderPluck(midiToFreq(m), SR, sec, { seed: Math.round(m) });
@@ -51,6 +53,21 @@ const tests = {
     await p.goto(`${url}/#/tuner`); await mic(p); await p.waitForTimeout(2600); const a = await p.locator('.readout').innerText(); await shot(p, 'tuner-flat');
     await p.waitForTimeout(3600); await shot(p, 'tuner-ok');
     return `${a.replace(/\n+/g, ' ')} -> ${(await p.locator('.readout').innerText()).replace(/\n+/g, ' ')}; ticked ${await p.locator('.peg.is-done').count()}`;
+  }),
+  'tuner: all strings on a quiet phone mic': () => browser(wav('tuner-phone', 22, [40, 45, 50, 55, 59, 64].map((m, i) => [2 + i * 3, note(m - 0.15, 3), 1]), { mic: phone, noise: 0.0006 }), async (p) => {
+    await p.setViewportSize({ width: 390, height: 780 }); await p.goto(`${url}/#/tuner`);
+    await p.evaluate(() => { window.saw = []; setInterval(() => { const peg = [...document.querySelectorAll('.peg')].findIndex((x) => x.classList.contains('is-active')), on = document.querySelector('.board').classList.contains('is-live'), c = document.querySelector('.cents')?.textContent ?? document.querySelector('.where')?.textContent ?? ''; window.saw.push([performance.now(), on ? 6 - peg : 0, c]); }, 50); }); await mic(p);
+    const began = await p.locator('.mic.is-on').waitFor().then(() => p.evaluate(() => performance.now())); await p.waitForTimeout(19800); await shot(p, 'tuner-phone');
+    const saw = await p.evaluate(() => window.saw);
+    return [6, 5, 4, 3, 2, 1].map((s, i) => { const part = saw.filter(([t]) => t > began + 2300 + i * 3000 && t < began + 4800 + i * 3000), right = part.filter((x) => x[1] === s); return `string ${s}: right ${Math.round((100 * right.length) / part.length)}%, wrong ${part.filter((x) => x[1] && x[1] !== s).length}, "${right.at(-1)?.[2] ?? ''}"`; }).join(' | ') + ' (want 15 cents flat)';
+  }),
+  'chords: strum check on a quiet phone mic': () => browser(wav('strums-phone', 13, [[2.5, strum('Em', 2.8)], [6, strum('Em', 2.8), 1], [9.5, strum('Am', 3), 1]], { mic: phone, noise: 0.0006 }), async (p) => {
+    await p.goto(`${url}/#/chords/4/minor`); await mic(p); await p.getByText('Check my playing').click();
+    await p.evaluate(() => { window.said = []; new MutationObserver(() => { const t = document.querySelector('.check-right, .check-say')?.textContent; if (t && t !== window.said.at(-1)) window.said.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); }); await p.waitForTimeout(12000);
+    return `${(await p.evaluate(() => window.said)).join(' > ')} (want 2 right, then Am)`;
+  }),
+  'listen: chords on a quiet phone mic': () => browser(wav('chords-phone', 17, ['G', 'C', 'Em', 'D'].map((c, i) => [2 + i * 3.6, strum(c, 3.5), 1]), { mic: phone, noise: 0.0006 }), async (p) => {
+    await p.goto(`${url}/#/listen`); await p.getByRole('radio', { name: 'Whole chords' }).check(); await mic(p); await p.waitForTimeout(16500); return `${(await p.locator('.history li').allTextContents()).join(' ')} (want G C Em D)`;
   }),
   'chords: check Em, one wrong note first': () => browser(wav('check', 12, [[2.5, note(41, 2)], ...midis('Em').map((m, i) => [3.9 + i * 1.1, note(m, 4)])]), async (p) => {
     await p.goto(`${url}/#/chords/4/minor`); await mic(p); await p.getByText('Check my playing').click(); await p.getByRole('radio', { name: 'String by string' }).check();

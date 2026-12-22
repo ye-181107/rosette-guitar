@@ -20,7 +20,9 @@ export function Tuner() {
   const live = on && !!note?.ringing;
   const exact = note ? freqToMidi(note.freq, a4) : 0;
   const string = locked ?? (on && note ? nearestString(exact, tuning.midi) : null);
-  const cents = on && note && string !== null ? (exact - tuning.midi[string]) * 100 : null;
+  // With one string chosen, an overtone of it still tells how far off it is.
+  const off = string === null ? 0 : exact - tuning.midi[string], over = locked === null ? 0 : [12, 24].find((o) => Math.abs(off - o) < 0.6) ?? 0;
+  const cents = on && note && string !== null ? (off - over) * 100 : null;
   const inTune = live && cents !== null && Math.abs(cents) <= IN_TUNE;
 
   useEffect(() => setDone(Array(6).fill(false)), [tuningId, a4]);

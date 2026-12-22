@@ -146,7 +146,7 @@ const tests = {
     return report(bad, 'explained on all 8 pages');
   }),
   'saved mic is gone': () => site(async (p) => {
-    await p.goto(`${url}/#/listen`); await p.locator('.bar .mic').click(); await wait(p, 900); const s = await engineState(p);
+    await p.goto(`${url}/#/listen`); await p.locator('.bar .mic').click(); await p.locator('.mic.is-on').waitFor().catch(() => {}); const s = await engineState(p);
     return report([s.mic !== 'on' && `mic is ${s.mic}, and the list of mics is ${await p.locator('#settings select').isDisabled() ? 'locked' : 'open'}`].filter(Boolean), 'uses the default mic instead');
   }, { storage: { settings: '{"micId":"a-mic-that-was-sold"}' } }),
   'mic unplugged or changed while in use': () => site(async (p) => {
