@@ -2,7 +2,7 @@
 
 A guitar practice site: Listen, Tuner, Chords, Strum, Songs, Tones and Extras.
 
-**[Open Rosette](https://ye-181107.github.io/rosette-guitar/)** in Edge or Chrome, and allow the microphone when it asks.
+**[Open Rosette](https://assilbelaiba.github.io/rosette-guitar/)** in Edge or Chrome, and allow the microphone when it asks.
 
 ![Rosette showing the note E on string 6](public/preview.png)
 
@@ -27,4 +27,4 @@ To stop it, press Ctrl + C in the terminal.
 Run the tests with `npm test`. Your saved songs, riffs and timings live in the browser, not in this folder.
 
 ## Using this code
-© 2026 ye-181107. You are welcome to read the code to learn from it. Please ask before you copy or republish it.
+© 2026 assilbelaiba. You are welcome to read the code to learn from it. Please ask before you copy or republish it.
